@@ -33,14 +33,14 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}
+          key: ${{ runner.os }}-gradle-v7-${{ hashFiles('**/package-lock.json', '**/bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-
+            ${{ runner.os }}-gradle-v7-
 
       - name: Install dependencies & Capacitor
         run: |
           npm install --legacy-peer-deps
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem @capacitor/share @capacitor/browser @capacitor/assets @capacitor-community/admob --legacy-peer-deps
+          npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 @capacitor/filesystem@^7.0.0 @capacitor/share@^7.0.0 @capacitor/browser@^7.0.0 @capacitor/assets @capacitor-community/admob@^7.0.0 --legacy-peer-deps
 
       - name: Build Web App
         env:
@@ -269,6 +269,6 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Pak Bill Manager v1.0.${{ github.run_number }}
-          body: "Pak Bill Manager automatic release v1.0.${{ github.run_number }} with latest features and improvements."
+          body: "Pak Bill Manager automatic release v1.0.${{ github.run_number }} with monthly reset and serial #1 start."
           files: Pak-Bill-Manager.apk
           make_latest: true
