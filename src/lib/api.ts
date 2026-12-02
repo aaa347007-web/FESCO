@@ -92,13 +92,19 @@ function readSettings() {
 
 export const api = {
   async getDashboard() {
-    const bills = readBills();
+    const allBills = readBills();
     const today = getTodayStr();
     const soonLimit = getPlusDaysStr(2);
     const currentMonth = getMonthStr();
+
+    // Filter bills strictly for the active current month so every month starts fresh at 0
+    const bills = allBills.filter((b) => getMonthStr(b.bill_date || b.created_at) === currentMonth);
+
     const paid = bills.filter((b) => b.status === 'PAID');
     const unpaid = bills.filter((b) => b.status !== 'PAID');
     const todayBills = bills.filter((b) => (b.bill_date || b.created_at || '').startsWith(today));
+
+    // Monthly serial number resets to #1 at the start of every new month
     const maxSerial = bills.reduce((max, b) => Math.max(max, Number(b.serial_number || 0)), 0);
     const recent = [...bills].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
@@ -133,16 +139,18 @@ export const api = {
       accountTotals[acc].amount += Number(b.bill_amount || 0);
     }
 
+    const currentMonthCommission = paid.reduce((s, b) => s + Number(b.commission || 0), 0);
+
     return {
       totalBills: bills.length,
       totalBillAmount: bills.reduce((s, b) => s + Number(b.bill_amount || 0), 0),
-      totalCommissionEarned: paid.reduce((s, b) => s + Number(b.commission || 0), 0),
+      totalCommissionEarned: currentMonthCommission,
       pendingCommission: unpaid.reduce((s, b) => s + Number(b.commission || 0), 0),
       paidBills: paid.length,
       unpaidBills: unpaid.length,
       todayBills: todayBills.length,
       todayCommission: todayBills.filter((b) => b.status === 'PAID').reduce((s, b) => s + Number(b.commission || 0), 0),
-      currentMonthCommission: paid.filter((b) => getMonthStr(b.bill_date || b.created_at) === currentMonth).reduce((s, b) => s + Number(b.commission || 0), 0),
+      currentMonthCommission,
       nextSerialNumber: maxSerial + 1,
       recentBills: recent.slice(0, 10),
       urgentUnpaidBills,
@@ -185,16 +193,31 @@ export const api = {
           normalizeAccount(b.payment_account).toLowerCase().includes(q)
       );
     }
-    bills.sort((a, b) => Number(b.serial_number || 0) - Number(a.serial_number || 0));
+    bills.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0) || Number(b.serial_number || 0) - Number(a.serial_number || 0));
     return { bills };
   },
 
   async createBill(data) {
     const bills = readBills();
     const ref = String(data.reference_number || '').trim();
-    if (ref && bills.some((b) => String(b.reference_number).trim() === ref)) {
-      throw new Error(`Reference number ${ref} already exists.`);
+    const targetDate = data.bill_date || getTodayStr();
+    const targetMonth = getMonthStr(targetDate);
+
+    // Allow the same customer reference number in each new month, only block duplicates within the same month
+    if (
+      ref &&
+      bills.some(
+        (b) =>
+          String(b.reference_number).trim() === ref &&
+          getMonthStr(b.bill_date || b.created_at) === targetMonth
+      )
+    ) {
+      throw new Error(`Reference number ${ref} is already entered for ${formatMonthText(targetMonth)}.`);
     }
+
+    const monthBills = bills.filter((b) => getMonthStr(b.bill_date || b.created_at) === targetMonth);
+    const maxMonthSerial = monthBills.reduce((max, b) => Math.max(max, Number(b.serial_number || 0)), 0);
+
     const now = new Date().toISOString();
     const billAmount = Number(data.bill_amount || 0);
     let status = data.status === 'PAID' ? 'PAID' : 'UNPAID';
@@ -213,7 +236,7 @@ export const api = {
 
     const bill = {
       id: Date.now(),
-      serial_number: Number(data.serial_number || bills.length + 1),
+      serial_number: Number(data.serial_number || maxMonthSerial + 1),
       reference_number: ref,
       customer_name: String(data.customer_name || '').trim(),
       customer_phone: String(data.customer_phone || '').trim(),
@@ -223,7 +246,7 @@ export const api = {
       remaining_amount,
       commission,
       status,
-      bill_date: data.bill_date || getTodayStr(),
+      bill_date: targetDate,
       due_date: String(data.due_date || '').trim(),
       added_at: now,
       paid_at: status === 'PAID' ? now : null,
@@ -432,8 +455,15 @@ export const api = {
     let finalBills = incoming;
     if (mode !== 'replace') {
       const existing = readBills();
-      const refs = new Set(existing.map((b) => String(b.reference_number)));
-      finalBills = [...existing, ...incoming.filter((b) => !refs.has(String(b.reference_number)))];
+      const monthRefs = new Set(
+        existing.map((b) => `${getMonthStr(b.bill_date || b.created_at)}_${String(b.reference_number)}`)
+      );
+      finalBills = [
+        ...existing,
+        ...incoming.filter(
+          (b) => !monthRefs.has(`${getMonthStr(b.bill_date || b.created_at)}_${String(b.reference_number)}`)
+        ),
+      ];
     }
     writeBills(finalBills);
     if (Array.isArray(payload.bill_history) && mode === 'replace') localStorage.setItem(HISTORY_KEY, JSON.stringify(payload.bill_history));
